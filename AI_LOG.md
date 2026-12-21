@@ -6,3 +6,7 @@
 - **Issues caught / Notes:**
   1. VS Code's integrated terminal had a stale `.venv` from a previous project (`surpluslink-ui`) whose `pip.exe` launcher pointed to another user's path. Resolved by running `python -m pip` and `uvicorn` from a fresh Windows PowerShell window using global Python 3.13.
   2. Cloned `eyed_sync` (underscore) instead of `eyed-sync` (hyphen) to match the GitHub repo URL.
+
+## Day 2 — 2026-12-21
+- **Scaffold:** Added `scripts/fake_extension.py` to simulate sync requests and `app/lib/data/db.dart` with the Drift `EyeBreaks` and `SyncMeta` tables and local SQLite connection.
+- **Verification:** Flutter code generation and database tests: not run.
