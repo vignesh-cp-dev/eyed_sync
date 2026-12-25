@@ -221,7 +221,10 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
                                   : TextDecoration.none,
                             ),
                           ),
-                          subtitle: Text('Updated: ${item.updatedAt}'),
+                          subtitle: Text(
+                            'Updated: ${item.updatedAt}\n'
+                            'Device: ${item.deviceId.length > 8 ? item.deviceId.substring(0, 8) : item.deviceId}',
+                          ),
                           trailing: Chip(
                             label: Text(
                               item.dirty ? 'DIRTY · offline' : 'SYNCED',
