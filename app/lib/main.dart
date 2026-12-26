@@ -23,7 +23,7 @@ class EyeDSyncApp extends StatefulWidget {
 class _EyeDSyncAppState extends State<EyeDSyncApp> {
   late final AppDatabase _database;
   late final SyncService _syncService;
-  late final Stream<List<EyeBreak>> _breaks;
+  late final Stream<List<EyeBreak>> _activeBreaks;
   late final Stream<List<SyncMetaData>> _cursor;
   final _baseUrlController = TextEditingController(text: defaultBaseUrl);
   bool _busy = false;
@@ -34,12 +34,13 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
     super.initState();
     _database = AppDatabase();
     _syncService = SyncService(_database);
-    _breaks = (_database.select(
-      _database.eyeBreaks,
-    )..orderBy([(row) => OrderingTerm.desc(row.updatedAt)])).watch();
-    _cursor = (_database.select(
-      _database.syncMeta,
-    )..where((row) => row.key.equals('last_cursor'))).watch();
+    _activeBreaks = (_database.select(_database.eyeBreaks)
+          ..where((row) => row.deleted.equals(false))
+          ..orderBy([(row) => OrderingTerm.desc(row.updatedAt)]))
+        .watch();
+    _cursor = (_database.select(_database.syncMeta)
+          ..where((row) => row.key.equals('last_cursor')))
+        .watch();
   }
 
   @override
@@ -91,6 +92,16 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
     });
   }
 
+  Future<void> _skipLatest() async {
+    await _perform('Latest break skipped', () async {
+      final latest = await _latestActiveBreak();
+      if (latest == null) {
+        throw StateError('There is no active break to skip.');
+      }
+      await _syncService.updateStatus(latest.id, 'skipped');
+    });
+  }
+
   Future<void> _deleteLatest() async {
     await _perform('Latest break deleted', () async {
       final latest = await _latestActiveBreak();
@@ -106,6 +117,31 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
       'Sync complete',
       () => _syncService.syncNow(_baseUrlController.text.trim()),
     );
+  }
+
+  DateTime? _parseTimestamp(String raw) => DateTime.tryParse(raw)?.toLocal();
+
+  ({int today, int thisWeek}) _computeTotals(List<EyeBreak> items) {
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    // Monday as start of week (ISO/local week)
+    final startOfWeek = startOfToday.subtract(Duration(days: now.weekday - 1));
+
+    var todayCount = 0;
+    var weekCount = 0;
+
+    for (final item in items) {
+      if (item.deleted) continue;
+      final dt = _parseTimestamp(item.startedAt) ?? _parseTimestamp(item.updatedAt);
+      if (dt == null) continue;
+      if (!dt.isBefore(startOfToday)) {
+        todayCount++;
+      }
+      if (!dt.isBefore(startOfWeek)) {
+        weekCount++;
+      }
+    }
+    return (today: todayCount, thisWeek: weekCount);
   }
 
   @override
@@ -136,7 +172,7 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Android emulator uses 10.0.2.2; use your computer’s LAN IP on a physical phone.',
+                      "Android emulator uses 10.0.2.2; use your computer's LAN IP on a physical phone.",
                       style: TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 8),
@@ -161,6 +197,11 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
                           label: const Text('Snooze Latest'),
                         ),
                         OutlinedButton.icon(
+                          onPressed: _busy ? null : _skipLatest,
+                          icon: const Icon(Icons.skip_next),
+                          label: const Text('Skip Latest'),
+                        ),
+                        OutlinedButton.icon(
                           onPressed: _busy ? null : _deleteLatest,
                           icon: const Icon(Icons.delete_outline),
                           label: const Text('Delete Latest'),
@@ -171,6 +212,49 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
                           label: const Text('Sync Now'),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    StreamBuilder<List<EyeBreak>>(
+                      stream: _activeBreaks,
+                      builder: (context, snapshot) {
+                        final totals = _computeTotals(snapshot.data ?? const []);
+                        return Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                Column(
+                                  children: [
+                                    const Text('Today'),
+                                    Text(
+                                      '${totals.today}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleLarge,
+                                    ),
+                                  ],
+                                ),
+                                Column(
+                                  children: [
+                                    const Text('This week'),
+                                    Text(
+                                      '${totals.thisWeek}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleLarge,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -194,7 +278,7 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
               const Divider(height: 1),
               Expanded(
                 child: StreamBuilder<List<EyeBreak>>(
-                  stream: _breaks,
+                  stream: _activeBreaks,
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
                       return Center(
@@ -213,14 +297,7 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
                       itemBuilder: (context, index) {
                         final item = breaks[index];
                         return ListTile(
-                          title: Text(
-                            '${item.status}${item.deleted ? ' · deleted' : ''}',
-                            style: TextStyle(
-                              decoration: item.deleted
-                                  ? TextDecoration.lineThrough
-                                  : TextDecoration.none,
-                            ),
-                          ),
+                          title: Text(item.status),
                           subtitle: Text(
                             'Updated: ${item.updatedAt}\n'
                             'Device: ${item.deviceId.length > 8 ? item.deviceId.substring(0, 8) : item.deviceId}',
@@ -231,9 +308,9 @@ class _EyeDSyncAppState extends State<EyeDSyncApp> {
                             ),
                             backgroundColor: item.dirty
                                 ? Theme.of(context).colorScheme.errorContainer
-                                : Theme.of(context)
-                                      .colorScheme
-                                      .secondaryContainer,
+                                : Theme.of(
+                                      context,
+                                    ).colorScheme.secondaryContainer,
                           ),
                         );
                       },
