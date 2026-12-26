@@ -10,3 +10,9 @@
 ## Day 2 — 2026-12-21
 - **Scaffold:** Added `scripts/fake_extension.py` to simulate sync requests and `app/lib/data/db.dart` with the Drift `EyeBreaks` and `SyncMeta` tables and local SQLite connection.
 - **Verification:** Flutter code generation and database tests: not run.
+
+Tools used: Python 3.13/FastAPI/Uvicorn, Flutter/Drift, PowerShell, VS Code / AI assistant.
+
+5 best prompts: List the 5 prompts that got the cleanest working output (server LWW/cursor, Drift schema, sync UI wiring, DB cleanup, doc tightening).
+
+At least 2 real AI mistakes & catches: (1) Running uvicorn main:app from C:\eyed_sync instead of server/ (caught by ModuleNotFoundError / ASGI import error); (2) PowerShell quote-stripping on inline python -c (caught by switching to a piped here-string).
